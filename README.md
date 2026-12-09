@@ -19,7 +19,8 @@ Built with **Expo SDK 54 / React Native 0.81 + TypeScript**. Expo compiles this 
 - Full-screen call UI with animated orb, sound waves, timer, mute, speaker and end-call.
 - Speech-to-text + text-to-speech in Hindi/English, male/female voice, speed control.
 - Continuous hands-free loop; tap the orb to interrupt Shree.
-- Foreground “श्री” wake word toggle while the voice screen is open.
+- Hands-free “Hey Shree” wake word (Hindi/English/Hinglish) while the voice screen is open.
+- Optional always-ready background wake word via a native Android foreground service (see below).
 - Every call is saved as a transcript in History.
 
 ### Mobile commands (real Android intents)
@@ -84,6 +85,23 @@ Requirements: Node/Bun, JDK 17+, Android SDK. `expo prebuild` generates the nati
 
 Image generation uses the free image endpoint and works without a key. Web search uses public DuckDuckGo and Wikipedia APIs.
 
+## Wake word (“Hey Shree”)
+
+- **In-app (everywhere):** the Voice screen listens for “Hey Shree” / “Hey Shree” / “Hey Shri” / “अरे श्री” / “श्री”, strips the phrase, greets you with “Hello! Main Shree hoon…”, and starts the conversation hands-free.
+- **Always-ready (Android build only):** a native foreground service in `modules/wake-word` keeps listening when the screen is off. Enable it in **Settings → Wake word**. It posts the required persistent notification and stops when switched off.
+- The service matches the wake phrase fully on-device. It never records, stores or uploads audio.
+
+Building the background service requires a custom development build (not Expo Go):
+
+```bash
+# EAS cloud build (no local SDK needed)
+eas build -p android --profile preview
+
+# or locally
+npx expo prebuild -p android
+npx expo run:android
+```
+
 ## Permissions used
 
 Microphone (voice), camera (flashlight/photo), contacts (call/message by name), notifications (reminders), photos (attachments and saving images), plus standard internet access. Each is requested only when the related feature is used, with an explanation in Settings.
@@ -91,7 +109,7 @@ Microphone (voice), camera (flashlight/photo), contacts (call/message by name), 
 ## Android limitations (handled honestly)
 
 - Apps cannot silently toggle Wi-Fi, Bluetooth, mobile data or system volume on modern Android. Shree opens the official panel/settings instead of faking success.
-- Background wake word requires a foreground service and special battery permissions; Shree’s wake word listens only while the voice screen is open, with a visible indicator.
+- Background wake word runs through a native **foreground service** (module at `modules/wake-word`) that is included in the Android development/production build. It shows a persistent notification, stops when disabled, and only matches the wake phrase on-device — no audio is recorded or uploaded. Expo Go and the web preview cannot run it, so they fall back to the in-app wake word. Android 10–16 may still pause microphone background use for battery reasons; set the app to “Unrestricted” battery usage if needed.
 - APK compilation cannot run inside a phone app; the App Builder exports ready-to-build web/Kotlin projects and the app itself builds with EAS/Android Studio.
 - Shree never records in the background, never accesses passwords/banking data, and never bypasses device security.
 
@@ -107,8 +125,10 @@ app/tool/[id].tsx        Image/code/app/writer/search workspaces
 app/settings.tsx         Settings & privacy
 app/torch.tsx            Flashlight
 lib/ai.ts                AI, image and search clients
+lib/wakeWord.ts          Wake-phrase matcher + native service bridge
 lib/commands.ts          Intent parser + Android executor
 lib/storage.ts           Local persistence
+modules/wake-word/       Native Android foreground service for background wake word
 context/                 App state, theme, toast, confirm
 components/              Orb, tab bar, markdown, bubbles, UI kit
 ```

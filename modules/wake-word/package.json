@@ -1,0 +1,7 @@
+{
+  "name": "wake-word",
+  "version": "1.0.0",
+  "description": "Native Android foreground service for SHREE AI 'Hey Shree' wake word detection.",
+  "main": "index.ts",
+  "private": true
+}

@@ -40,6 +40,7 @@ export interface Settings {
   voicePitch: number;
   continuousVoice: boolean;
   autoSpeak: boolean;
+  wakeWordEnabled: boolean;
   provider: ProviderId;
   apiBase: string;
   apiKey: string;
@@ -56,6 +57,7 @@ export const defaultSettings: Settings = {
   voicePitch: 1.05,
   continuousVoice: true,
   autoSpeak: true,
+  wakeWordEnabled: false,
   provider: 'free',
   apiBase: '',
   apiKey: '',

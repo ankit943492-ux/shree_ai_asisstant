@@ -36,6 +36,13 @@ import { useTheme, useUI } from '@/context/UIProvider';
 import { useVoiceInput } from '@/hooks/useVoiceInput';
 import { testConnection } from '@/lib/ai';
 import { clearAllStorage } from '@/lib/storage';
+import {
+  isWakeWordRunning,
+  onWakeWord,
+  startWakeWord,
+  stopWakeWord,
+  wakeWordAvailable,
+} from '@/lib/wakeWord';
 import { spacing } from '@/constants/theme';
 
 export default function SettingsScreen() {
@@ -51,6 +58,19 @@ export default function SettingsScreen() {
   const [key, setKey] = useState(settings.apiKey);
   const [testing, setTesting] = useState(false);
   const [micGranted, setMicGranted] = useState<boolean | null>(null);
+  const [wakeRunning, setWakeRunning] = useState(false);
+  const [wakeBusy, setWakeBusy] = useState(false);
+
+  useEffect(() => {
+    isWakeWordRunning().then(setWakeRunning).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const sub = onWakeWord(() => {
+      showToast('“Hey Shree” detected — opening voice…', { tone: 'success' });
+    });
+    return () => sub.remove();
+  }, [showToast]);
 
   useEffect(() => {
     setName(settings.userName);
@@ -83,6 +103,51 @@ export default function SettingsScreen() {
       });
     } catch {
       showToast('Notifications are not available on this platform.', { tone: 'error' });
+    }
+  };
+
+  const toggleBackgroundWake = async () => {
+    if (wakeBusy) return;
+    setWakeBusy(true);
+    try {
+      if (wakeRunning) {
+        await stopWakeWord();
+        setWakeRunning(false);
+        updateSettings({ wakeWordEnabled: false });
+        showToast('Background wake word off');
+        return;
+      }
+
+      const granted = await voice.requestPermission();
+      setMicGranted(granted);
+      if (!granted) {
+        showToast('Microphone permission is required for the wake word.', { tone: 'error' });
+        return;
+      }
+
+      if (!wakeWordAvailable) {
+        updateSettings({ wakeWordEnabled: true });
+        showToast(
+          'In-app “Hey Shree” is on. Screen-off background listening requires the SHREE AI Android development build.',
+          { tone: 'info', duration: 5000 },
+        );
+        return;
+      }
+
+      try {
+        await Notifications.requestPermissionsAsync();
+      } catch {
+        // notification permission is optional for the service prompt
+      }
+
+      await startWakeWord({ locale: settings.language === 'hi' ? 'hi-IN' : 'en-IN' });
+      updateSettings({ wakeWordEnabled: true });
+      setWakeRunning(true);
+      showToast('Always-ready: say “Hey Shree” even with the screen off.', { tone: 'success' });
+    } catch (err: any) {
+      showToast(err?.message || 'Could not start background listening.', { tone: 'error', duration: 5000 });
+    } finally {
+      setWakeBusy(false);
     }
   };
 
@@ -300,6 +365,44 @@ export default function SettingsScreen() {
                 <Chip key={item} label={item} active={settings.imageModel === item} onPress={() => updateSettings({ imageModel: item })} />
               ))}
             </View>
+          </View>
+        </Card>
+
+        <SectionHeader title="Wake word" subtitle="Hands-free “Hey Shree” activation" />
+        <Card>
+          <Row
+            icon={<Mic size={17} color={colors.primary} />}
+            title="Always-ready listening"
+            subtitle={
+              wakeRunning
+                ? 'On — say “Hey Shree” even with the screen off'
+                : wakeWordAvailable
+                  ? 'Off — enable to listen in the background'
+                  : 'In-app only on this build'
+            }
+          >
+            <Switch
+              value={wakeRunning}
+              onValueChange={toggleBackgroundWake}
+              disabled={wakeBusy}
+              trackColor={{ false: colors.surfaceRaised, true: colors.primarySoft }}
+              thumbColor={wakeRunning ? colors.primary : colors.textDim}
+            />
+          </Row>
+          <Divider />
+          <View style={[styles.note, { backgroundColor: colors.surfaceAlt }]}>
+            <Text style={{ color: colors.textMuted, fontSize: 12, lineHeight: 18 }}>
+              {wakeWordAvailable
+                ? 'While enabled, a persistent “SHREE AI is listening” notification is shown, as Android requires for microphone access. The service stops when you switch this off. Audio is only used on-device to match the wake phrase — it is never recorded, stored or uploaded.'
+                : 'Screen-off “Hey Shree” listening requires the SHREE AI Android development build (Expo Go and the web preview cannot run a background service). Inside the app, the voice screen already listens for “Hey Shree” while it is open.'}
+            </Text>
+          </View>
+          <Divider />
+          <View style={[styles.note, { backgroundColor: colors.surfaceAlt }]}>
+            <Text style={{ color: colors.textMuted, fontSize: 12, lineHeight: 18 }}>
+              Android 10–16 restrict background microphone and battery use. If wake word stops after a
+              while, open system settings and set SHREE AI to “Unrestricted” battery usage.
+            </Text>
           </View>
         </Card>
 

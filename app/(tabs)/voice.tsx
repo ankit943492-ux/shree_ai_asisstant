@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -27,10 +27,11 @@ import { useCommandRunner } from '@/hooks/useCommandRunner';
 import { AiError, chatComplete, toTurns } from '@/lib/ai';
 import { ChatMessage } from '@/lib/types';
 import { formatDuration, resolveLanguage, uid } from '@/lib/utils';
+import { isStopCommand, isWakePhrase, stripWakePhrase } from '@/lib/wakeWord';
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'ended';
 
-const WAKE_WORD = /^(hey\s+|ok\s+|oye\s+|अरे\s+|ओके\s+)?(shree|shri|siri|श्री)(\s+ai|\s+ए\s*आई)?[\s,!.-]*/i;
+const WAKE_GREETING = 'Hello! Main Shree hoon. Bataiye, main aapki kya madad kar sakta hoon?';
 
 export default function VoiceScreen() {
   const router = useRouter();
@@ -130,8 +131,18 @@ export default function VoiceScreen() {
       if (!activeRef.current || processingRef.current) return;
       let text = raw.trim();
       if (!text) return;
-      const hadWake = WAKE_WORD.test(text);
-      text = text.replace(WAKE_WORD, '').trim();
+
+      // "Stop / ruko / chup" silences the assistant while it is speaking.
+      if (isStopCommand(text)) {
+        stopSpeech();
+        setPartial('');
+        setPhase(activeRef.current ? 'listening' : 'idle');
+        if (activeRef.current) startListening();
+        return;
+      }
+
+      const hadWake = isWakePhrase(text);
+      text = stripWakePhrase(text);
       if (!text) {
         setPartial('');
         await respond(
@@ -233,16 +244,16 @@ export default function VoiceScreen() {
     setWakeEnabled(true);
     setPhase('idle');
     await voice.start({
-      lang: 'en-US',
+      lang: settings.language === 'hi' ? 'hi-IN' : 'en-IN',
       autoRestart: true,
       onPartial: (text) => {
-        if (wakeRef.current && /(shree|shri|siri|श्री)/i.test(text)) {
+        if (wakeRef.current && isWakePhrase(text)) {
           setPartial(text);
         }
       },
       onFinal: (text) => {
         if (!wakeRef.current) return;
-        if (/(shree|shri|siri|श्री)/i.test(text)) {
+        if (isWakePhrase(text)) {
           wakeRef.current = false;
           setWakeEnabled(false);
           voice.stop();
@@ -259,10 +270,12 @@ export default function VoiceScreen() {
       setWakeEnabled(false);
       voice.abort();
       setPartial('');
+      updateSettings({ wakeWordEnabled: false });
       showToast('Wake word off');
     } else {
+      updateSettings({ wakeWordEnabled: true });
       startWake();
-      showToast('Say “Shree” to start a call', { tone: 'success' });
+      showToast('Say “Hey Shree” to start a call', { tone: 'success' });
     }
   };
 
@@ -282,10 +295,7 @@ export default function VoiceScreen() {
     setSpeaker(true);
     setElapsed(0);
     setPartial('');
-    const greeting =
-      lang === 'hi'
-        ? `नमस्ते${settings.userName ? ` ${settings.userName}` : ''}! मैं श्री हूँ। बताइए, मैं आपकी क्या मदद कर सकता हूँ?`
-        : `Hello${settings.userName ? ` ${settings.userName}` : ''}! I'm Shree. How can I help you today?`;
+    const greeting = WAKE_GREETING;
     appendMessage(id, {
       id: uid('m'),
       role: 'assistant',
@@ -308,6 +318,15 @@ export default function VoiceScreen() {
       startCall();
     };
   });
+
+  const wakeParam = useLocalSearchParams<{ wake?: string }>().wake;
+  useEffect(() => {
+    if (!wakeParam) return;
+    const timer = setTimeout(() => {
+      if (!activeRef.current) startCallRef.current();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [wakeParam]);
 
   const endCall = () => {
     activeRef.current = false;
@@ -482,7 +501,7 @@ export default function VoiceScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                   <Mic size={14} color={wakeEnabled ? colors.primary : colors.textMuted} />
                   <Text style={{ color: wakeEnabled ? colors.primary : colors.textMuted, fontSize: 12, fontWeight: '700' }}>
-                    {wakeEnabled ? 'Listening for “Shree”…' : 'Enable “श्री” wake word'}
+                    {wakeEnabled ? 'Listening for “Hey Shree”…' : 'Enable “Hey Shree” wake word'}
                   </Text>
                 </View>
                 <View
